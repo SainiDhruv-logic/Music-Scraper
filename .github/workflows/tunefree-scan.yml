@@ -1,0 +1,64 @@
+name: TuneFree public audio inspection
+
+on:
+  workflow_dispatch:
+    inputs:
+      sitemap_path:
+        description: "Repository path to the TuneFree sitemap JSON file"
+        required: true
+        default: "tunefree.in-sitemap-urls.json"
+        type: string
+      limit:
+        description: "Maximum song pages to inspect (keep small; 0 means all)"
+        required: true
+        default: "10"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Validate input sitemap
+        env:
+          SITEMAP_PATH: ${{ inputs.sitemap_path }}
+        run: |
+          test -f "$SITEMAP_PATH" || {
+            echo "::error::Sitemap JSON not found at: $SITEMAP_PATH"
+            echo "Upload the sitemap JSON to the repository and run this workflow again."
+            exit 1
+          }
+
+      - name: Inspect first batch of public song pages
+        env:
+          SITEMAP_PATH: ${{ inputs.sitemap_path }}
+          PAGE_LIMIT: ${{ inputs.limit }}
+        run: |
+          python tunefree_audio_discovery.py "$SITEMAP_PATH" --limit "$PAGE_LIMIT" --delay 1.5 --out results/tunefree_scan
+
+      - name: Upload JSON and CSV results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tunefree-audio-inspection-results
+          path: results/
+          if-no-files-found: warn
+          retention-days: 7
